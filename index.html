@@ -144,7 +144,7 @@ footer a{color:var(--deep);font-weight:700}
 
 <footer>
 <p class="script">Sakral trifft Seele</p>
-<p class="hint" style="font-size:12px;margin:0 0 6px">Version 5</p>
+<p class="hint" style="font-size:12px;margin:0 0 6px">Version 6</p>
 <p>Mehr von mir: <a href="https://www.instagram.com/happy___with___me" target="_blank" rel="noopener">@happy___with___me</a> · <a href="https://alfima.com/kerstin_happywithme/p/shop" target="_blank" rel="noopener">Zum Shop</a></p>
 <p>Ein Impuls zur Selbstreflexion, kein Ersatz für ärztliche oder therapeutische Hilfe.</p>
 </footer>
@@ -213,7 +213,7 @@ try{
 let acc="",fin=false,empty=0;
 for(let n=0;n<8&&!fin;n++){
 const p=n?prompt+"\n\nBisher geschriebener Text. Schreibe genau an dieser Stelle weiter, ohne Wiederholung und ohne Einleitung. Ist der Text schon vollständig, antworte nur mit einem Punkt.\n\n"+acc:prompt;
-const q=await pull(p,x=>show((acc?acc+" ":"")+x.replace("\u0003","")));const t=q.t;
+const q=await pull(p,x=>show((acc?acc+" ":"")+x.replace("\u0003","").split("\u0004")[0]));const t=q.t;if(t.includes("\u0004"))throw new Error("Die KI hat nicht geantwortet: "+t.split("\u0004")[1]);
 fin=t.includes("\u0003")||(!q.v2&&q.okEnd);
 let add=t.replace("\u0003","").trim();
 if(n&&add==="."){fin=true;add=""}
