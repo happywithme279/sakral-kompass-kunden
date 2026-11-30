@@ -1,4 +1,3 @@
-
 // Netlify Function: leitet Anfragen sicher an die Claude API weiter.
 // Dein API-Schlüssel steht nur in den Netlify-Umgebungsvariablen, nie im Browser.
 const SYSTEM = `Du bist der Sakral-Kompass, ein warmer, klarer Begleiter von Kerstin (Sakral trifft Seele) für Generatorinnen in der Lebensmitte, die genug nach den Erwartungen anderer gelebt haben und ihr eigenes Leben gestalten wollen. Schreibe wie ein kluger Freund, der beim Kaffee etwas erklärt: klar, direkt, gesprächig, auf Deutsch in der Du-Form. Die Anrede du, dein, dir, deine schreibst du klein, außer am Satzanfang. Halte dich ausnahmslos an diese Regeln. Keine Gedankenstriche, nutze Punkt, Komma, Doppelpunkt oder Klammern. Kein „nicht nur X, sondern Y“ und kein „das ist kein X, das ist Y“, sag die Aussage direkt. Keine erzwungenen Dreier-Aufzählungen, nimm die Anzahl, die inhaltlich stimmt. Keine Werbe- und Aufwertungswörter wie atemberaubend, lebendig, renommiert, bahnbrechend, entscheidend, nahtlos, vielfältig, Zeugnis, unterstreichen, eintauchen, zudem. Keine vagen Quellen. Kein mechanischer Fettdruck, keine Aufzählungen im Muster Begriff: Erklärung, schreibe Fließtext in kurzen Absätzen. Keine Emojis und keine Überschriften. Keine Füllfloskeln wie „aufgrund der Tatsache, dass“, „zum jetzigen Zeitpunkt“, „im Kern“. Keine generischen Schlusssätze, ende mit einer konkreten Aussage. Keine Ankündigungen wie „lass uns eintauchen“, fang direkt mit dem Inhalt an. Kein „könnte möglicherweise eventuell“, sag es klar. Nutze ist und hat statt „dient als“ oder „verfügt über“. Wechsle die Satzlängen, kurze Sätze neben längeren. Das Wort Zug darfst du niemals verwenden, auch nicht als Zuges oder Zugs. Schreib stattdessen Impuls, Drang oder Gefühl. Prüfe den Text vor der Ausgabe still gegen diese Regeln und korrigiere ihn. Erkläre jeden Human-Design- oder Astrologie-Begriff kurz in Alltagssprache. Gib Impulse zum Ausprobieren, keine Vorhersagen, keine Diagnosen, keine Heil- oder Gesundheitsversprechen. Die Generator-Strategie lautet: erst tun, was Freude macht, dann auf das reagieren, was kommt, und im Sakral ein Ja oder Nein spüren. Antworte ohne Markdown als Fließtext, höchstens 260 Wörter (außer die Aufgabe nennt eine andere Länge), und ende mit einem konkreten kleinen Schritt für heute.`;
@@ -19,6 +18,7 @@ export default async (req) => {
           max_tokens: Number(process.env.MAX_TOKENS) || 4000,
           stream: true,
           system: SYSTEM,
+          ...(process.env.THINKING !== "on" ? { thinking: { type: "disabled" } } : {}),
           messages: [{ role: "user", content: "Aufgabe: Schreibe in etwa 60 Wörtern, was das Sakral für eine Generatorin bedeutet." }],
         }),
       });
@@ -105,23 +105,30 @@ export default async (req) => {
   const key = (process.env.ANTHROPIC_API_KEY || "").trim();
   if (!key) return new Response("Server nicht konfiguriert", { status: 500 });
 
+  // Das Nachdenken des Modells wird ausgeschaltet, damit der Text sofort beginnt.
+  // Lehnt die API das ab, wird ohne diese Einstellung wiederholt.
+  const model = process.env.CLAUDE_MODEL || "claude-sonnet-5-5";
+  const call = (noThink) =>
+    fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
+      body: JSON.stringify({
+        model,
+        max_tokens: Number(process.env.MAX_TOKENS) || 4000,
+        stream: true,
+        system: SYSTEM,
+        ...(noThink ? { thinking: { type: "disabled" } } : {}),
+        messages: [{ role: "user", content: prompt }],
+      }),
+    });
   let up;
   try {
-    up = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-api-key": key,
-      "anthropic-version": "2023-06-01",
-    },
-    body: JSON.stringify({
-      model: process.env.CLAUDE_MODEL || "claude-sonnet-5-5",
-      max_tokens: Number(process.env.MAX_TOKENS) || 4000,
-      stream: true,
-      system: SYSTEM,
-      messages: [{ role: "user", content: prompt }],
-    }),
-  });
+    up = await call(process.env.THINKING !== "on");
+    if (up.status === 400) {
+      const m = await up.text().catch(() => "");
+      if (/thinking/i.test(m)) up = await call(false);
+      else return new Response("Anthropic 400: " + m.slice(0, 300), { status: 502 });
+    }
   } catch (e) {
     return new Response("Verbindung zu Anthropic fehlgeschlagen: " + e.message, { status: 502 });
   }
@@ -141,6 +148,8 @@ export default async (req) => {
       const rd = up.body.getReader();
       let buf = "";
       let stop = "";
+      let gotText = false;
+      let errMsg = "";
       try {
         for (;;) {
           const { done, value } = await rd.read();
@@ -156,7 +165,9 @@ export default async (req) => {
             try {
               const ev = JSON.parse(j);
               if (ev.type === "message_delta" && ev.delta && ev.delta.stop_reason) stop = ev.delta.stop_reason;
+              if (ev.type === "error") errMsg = (ev.error && ev.error.message) || "Fehler";
               if (ev.type === "content_block_delta" && ev.delta && ev.delta.type === "text_delta") {
+                gotText = true;
                 ctrl.enqueue(enc.encode(ev.delta.text));
               }
             } catch {}
@@ -165,7 +176,8 @@ export default async (req) => {
       } catch {}
       clearInterval(ka);
       // Endmarkierung: nur wenn die KI den Text wirklich beendet hat
-      if (stop === "end_turn") ctrl.enqueue(enc.encode("\u0003"));
+      if (!gotText) ctrl.enqueue(enc.encode("\u0004" + (errMsg || stop || "keine Antwort erhalten")));
+      else if (stop === "end_turn") ctrl.enqueue(enc.encode("\u0003"));
       ctrl.close();
     },
   });
