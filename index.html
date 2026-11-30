@@ -144,7 +144,7 @@ footer a{color:var(--deep);font-weight:700}
 
 <footer>
 <p class="script">Sakral trifft Seele</p>
-<p class="hint" style="font-size:12px;margin:0 0 6px">Version 6</p>
+<p class="hint" style="font-size:12px;margin:0 0 6px">Version 7</p>
 <p>Mehr von mir: <a href="https://www.instagram.com/happy___with___me" target="_blank" rel="noopener">@happy___with___me</a> · <a href="https://alfima.com/kerstin_happywithme/p/shop" target="_blank" rel="noopener">Zum Shop</a></p>
 <p>Ein Impuls zur Selbstreflexion, kein Ersatz für ärztliche oder therapeutische Hilfe.</p>
 </footer>
@@ -193,9 +193,9 @@ break;
 if(r.status===401)throw new Error("401");
 if(!r.ok||!r.body){let m=(await r.text().catch(()=>"")).trim().slice(0,200);if(m.startsWith("<"))m="";throw new Error(r.status===404?"404 Die KI-Funktion wurde nicht gefunden. Öffne das Tool über deine Netlify-Adresse, nicht in einer Vorschau.":r.status+(m?" "+m:""))}
 const v2=r.headers.get("x-sk")==="2";
-const rd=r.body.getReader(),dc=new TextDecoder();let t="",okEnd=true;
-try{for(;;){const x=await rd.read();if(x.done)break;const pc=dc.decode(x.value,{stream:true}).replace(/\u0002/g,"");if(!pc)continue;t+=pc;onT(t)}}catch(e){okEnd=false}
-return {t,v2,okEnd};
+const rd=r.body.getReader(),dc=new TextDecoder();let t="",okEnd=true,raw=0;
+try{for(;;){const x=await rd.read();if(x.done)break;raw+=x.value.length;const pc=dc.decode(x.value,{stream:true}).replace(/\u0002/g,"");if(!pc)continue;t+=pc;onT(t)}}catch(e){okEnd=false}
+return {t,v2,okEnd,raw};
 }
 function cut(s){s=s.trimEnd();if(/[.!?]["“”)]?$/.test(s))return s;const i=Math.max(s.lastIndexOf(". "),s.lastIndexOf("! "),s.lastIndexOf("? "),s.lastIndexOf("\n"));return i>0?s.slice(0,i+1).trimEnd():s}
 function pg(out){let e=out.parentNode.querySelector('[data-pg="'+out.id+'"]');if(!e){e=document.createElement("div");e.className="pg";e.dataset.pg=out.id;e.innerHTML='<div class="pgb"><i></i></div><small></small>';out.parentNode.insertBefore(e,out)}return e}
@@ -203,17 +203,17 @@ async function ask(btn,out,prompt,o){
 o=o||{};const pre=o.pre||"",last=o.last!==false;let keep=false,ok=false;
 if(MODE=="kunden"&&DONE[out.id])return false;
 out.className="out on";out.textContent=pre?pre+"…":"Einen Moment, ich spüre für dich hinein …";btn.disabled=true;
-const EXPM={o0:1800,o1:1800,o2:1800,o3:3500,o6:3500,oP:7500}[out.id]||2500,P=pg(out),bar=P.querySelector("i"),lab=P.querySelector("small");
+const EXPM={o0:1800,o1:1800,o2:1800,o3:3500,o6:3500,oP:8500}[out.id]||2500,P=pg(out),bar=P.querySelector("i"),lab=P.querySelector("small");
 let best=pre?Math.min(96,Math.round(pre.length/EXPM*100)):2,got=false;const t0=Date.now();
-const setP=v=>{best=Math.max(best,Math.min(96,v));bar.style.width=best+"%";lab.textContent=(out.id==="oP"?"Dein Porträt entsteht. Das dauert etwa eine Minute, bitte lass die Seite offen. ":"Deine Analyse entsteht. ")+Math.round(best)+" %"};
+const setP=v=>{best=Math.max(best,Math.min(96,v));bar.style.width=best+"%";lab.textContent=(out.id==="oP"?"Dein Porträt entsteht. Das dauert ein bis zwei Minuten, bitte lass die Seite offen. ":"Deine Analyse entsteht. ")+Math.round(best)+" %"};
 P.hidden=false;setP(best);
 const tk=setInterval(()=>{if(!got)setP(Math.min(12,2+(Date.now()-t0)/1000*1.2))},400);
 const show=s=>{const c=pre+clean(s);got=true;setP(c.length/EXPM*100);out.textContent=c;R[out.id]=c};
 try{
-let acc="",fin=false,empty=0;
+let acc="",fin=false,empty=0,lastRaw=0,lastV2=false;
 for(let n=0;n<8&&!fin;n++){
 const p=n?prompt+"\n\nBisher geschriebener Text. Schreibe genau an dieser Stelle weiter, ohne Wiederholung und ohne Einleitung. Ist der Text schon vollständig, antworte nur mit einem Punkt.\n\n"+acc:prompt;
-const q=await pull(p,x=>show((acc?acc+" ":"")+x.replace("\u0003","").split("\u0004")[0]));const t=q.t;if(t.includes("\u0004"))throw new Error("Die KI hat nicht geantwortet: "+t.split("\u0004")[1]);
+const q=await pull(p,x=>show((acc?acc+" ":"")+x.replace("\u0003","").split("\u0004")[0]));lastRaw=q.raw;lastV2=q.v2;const t=q.t;if(t.includes("\u0004"))throw new Error("Die KI hat nicht geantwortet: "+t.split("\u0004")[1]);
 fin=t.includes("\u0003")||(!q.v2&&q.okEnd);
 let add=t.replace("\u0003","").trim();
 if(n&&add==="."){fin=true;add=""}
@@ -222,20 +222,22 @@ const j=acc?acc+(acc.endsWith("\n")?"":" ")+add:add;
 acc=fin?j:cut(j);
 show(acc);
 }
-if(!acc.trim())throw new Error("Die Antwort war leer");
+if(!acc.trim())throw new Error("Die Antwort war leer. Empfangen: "+lastRaw+" Byte, Funktion: "+(lastV2?"neu":"alt"));
 show(acc);
 if(last){DONE[out.id]=1;save()}keep=!last;ok=true;return true;
 }catch(e){delete R[out.id];out.textContent=e&&e.message==="401"?"Der Zugangscode stimmt nicht.":"Das hat leider nicht geklappt. Versuch es bitte noch einmal."+(e&&e.message?"\n\nTechnischer Hinweis: "+e.message:"")}
 finally{clearInterval(tk);if(!keep){if(ok){bar.style.width="100%";setTimeout(()=>{P.hidden=true},700)}else P.hidden=true}
 const lk=MODE=="kunden"&&DONE[out.id];btn.disabled=!!lk||keep;if(lk)btn.textContent="Analyse erstellt"}}
-async function askPortrait(btn,out,p1,p2f){
-if(!await ask(btn,out,p1,{last:false}))return;
-await ask(btn,out,p2f(R[out.id]),{pre:R[out.id]+"\n\n",last:true});
-}
+async function askParts(btn,out,fs){
+let acc="";
+for(let i=0;i<fs.length;i++){
+if(!await ask(btn,out,fs[i](acc.slice(-1800)),{pre:acc?acc+"\n\n":"",last:i==fs.length-1}))return;
+acc=R[out.id];
+}}
 function need(v,out){if(v.trim().length<3){out.className="out on";out.textContent="Schreib mir bitte ein paar Worte dazu, dann kann ich dir persönlich antworten.";return false}return true}
 $("b0").onclick=()=>{const v=$("a0").value;if(!need(v,$("o0")))return;H.o0="Alltagssituation: "+v;
 ask($("b0"),$("o0"),"Aufgabe: Zeige, wie diese Generatorin ihre Strategie in genau dieser Alltagssituation umsetzt. Gib die Schritte, die wirklich nötig sind, und einen Beispielsatz, den sie sagen kann.\nSituation: "+v)};
-$("b1").onclick=()=>{const v=$("a1").value;if(!$("ms").value){$("o1").className="out on";$("o1").textContent="Wähl zuerst im Reiter Grundenergie dein Mondzeichen aus.";return}if(!need(v,$("o1")))return;H.o1="Mond in "+$("ms").value+" im "+$("mh").value+", ihre Worte: "+v;
+$("b1").onclick=()=>{const v=$("a1").value;if(!$("ms").value){$("o1").className="out on";$("o1").textContent="Wähl zuerst im Reiter Grundenergie dein Mondzeichen aus.";return}if(!$("mh").value){$("o1").className="out on";$("o1").textContent="Wähl bitte das Haus deines Mondes aus.";return}if(!need(v,$("o1")))return;H.o1="Mond in "+$("ms").value+" im "+$("mh").value+", ihre Worte: "+v;
 ask($("b1"),$("o1"),"Aufgabe: 1) Beschreibe kurz die emotionale Grundnatur von Mond in "+$("ms").value+" im "+$("mh").value+" und was sie braucht, um sich sicher zu fühlen. 2) Nenne ihre Top 3 Bedürfnisse aus Mond und ihren eigenen Worten. 3) Gib zu jedem Bedürfnis eine offene Prüffrage (keine Ja-Nein-Auswahl), mit der sie selbst spürt, ob es wirklich ihres ist und nicht das Bedürfnis eines anderen, und einen kleinen Alltagsschritt.\nIhre Worte: "+v)};
 $("b2").onclick=()=>{const v=$("a2").value,o=$("o2");
 if(!$("ss").value){o.className="out on";o.textContent="Wähl zuerst im Reiter Grundenergie dein Sonnenzeichen aus.";return}
@@ -243,7 +245,7 @@ if(!$("h5").value||!$("lh").value||!$("sh").value){o.className="out on";o.textCo
 if(!need(v,o))return;
 H.o2="Freude-Code: 5. Haus im Zeichen "+$("h5").value+", Löwe im "+$("lh").value+", Sonne in "+$("ss").value+" im "+$("sh").value+", Moment der Freude: "+v;
 ask($("b2"),o,"Aufgabe: Lies ihren Freude-Code. Das 5. Haus ist das Haus der Freude, des Spiels und der Kreativität: Bei ihr beginnt es im Zeichen "+$("h5").value+". Der Löwe strahlt Freude aus dem Herzen aus: Bei ihr liegt er im "+$("lh").value+". Die Sonne regiert den Löwen, und der Bereich, in dem ihre Sonne steht, ist ebenfalls ein Zuhause ihrer Freude: Ihre Sonne steht in "+$("ss").value+" im "+$("sh").value+". Beschreibe, was jede dieser drei Angaben über ihre Freude erzählt, deute sie dann zusammen, verbinde es mit ihrem Moment, nenne so viele Freude-Hinweise, wie inhaltlich stimmen, und ein kleines Experiment für diese Woche. Schreibe keine Klammern mit Zusatzangaben.\nIhr Moment: "+v)};
-$("b3").onclick=()=>{const gt=["Sonne bewusst","Erde bewusst","Sonne Design","Erde Design"].map((n,i)=>n+" Tor "+($("g"+(i+1)).value||"unbekannt")).join(", ");
+$("b3").onclick=()=>{if(["g1","g2","g3","g4","ns","nh"].some(k=>!$(k).value)){$("o3").className="out on";$("o3").textContent="Wähl bitte alle vier Tore sowie Zeichen und Haus deines Nordknotens aus.";return}const gt=["Sonne bewusst","Erde bewusst","Sonne Design","Erde Design"].map((n,i)=>n+" Tor "+($("g"+(i+1)).value||"unbekannt")).join(", ");
 G.t=["g1","g2","g3","g4"].map(k=>$(k).value);H.o3="Tore: "+gt+", Nordknoten in "+$("ns").value+" im "+$("nh").value;ask($("b3"),$("o3"),"Aufgabe: Zeige dieser Generatorin ihre konkrete Lebensaufgabe aus Human-Design-Sicht. Ihre Tore: "+gt+". Erkläre zuerst jedes angegebene Tor einzeln: was es im Human Design bedeutet und wie es sich im Leben einer Generatorin zeigt (je Tor drei bis vier Sätze). Deute dann alle vier Inkarnationstore zusammen als ein stimmiges Bild: wie bewusste Seite und Designseite zusammenspielen und was daraus ihre Lebensaufgabe ist, in klaren, konkreten Worten. Schreibe keine Klammern mit Zusatzangaben wie (bewusst) oder (Design), nenne die Seite im Satz. Den Namen des Inkarnationskreuzes brauchst du nicht zu nennen. Ordne danach kurz ein, was ihr Nordknoten in "+$("ns").value+" im "+$("nh").value+" (Wachstumsrichtung) und der gegenüberliegende Südknoten (vertrautes Muster) dazu sagen, und stelle am Ende passende Reflexionsfragen in der Anzahl, die inhaltlich stimmt. Länge: bis zu 550 Wörter. Wenn ein Tor unbekannt ist, lass es weg.")};
 const Q=["Hast du Lust, heute Abend etwas zu essen zu bestellen?","Hast du jetzt Lust auf einen Tee oder Kaffee?","Hättest du Lust, heute früh ins Bett zu gehen?","Hast du Lust auf einen Spaziergang an der frischen Luft?","Würdest du heute Abend gern allein zu Hause bleiben?","Hast du Lust, dich diese Woche mit einer Freundin zu treffen?","Hättest du Lust, jetzt Musik anzumachen und ein bisschen zu tanzen?","Würdest du am Wochenende gern etwas Spontanes unternehmen?","Hast du Lust, heute noch die Wäsche zu machen?","Hättest du Lust auf ein warmes Bad oder eine lange Dusche?"];
 const R={},H={},G={},EXV=Array(10).fill(null),YN=Array(10).fill(null);let SUM=[];
@@ -308,21 +310,26 @@ m.textContent="Dein Bild wurde heruntergeladen. Öffnet es sich stattdessen, hal
 }catch(e){m.textContent=e&&e.code=="declined"?"Speichern abgebrochen.":"Das Speichern hat nicht geklappt. Mach bitte einen Screenshot."}}
 function SS(){return SUM.concat(R.oP?[["Dein persönliches Porträt",R.oP]]:[])}
 $("bP").onclick=()=>{
-const o=$("oP"),parts=["o0","o6","o1","o2","o3"].filter(k=>R[k]).map(k=>H[k]+"\nErgebnis:\n"+R[k].slice(0,1500));
-const n=YN.filter(Boolean).length;
-if(n)parts.push("Ja/Nein-Übung zum Sakral: "+Q.map((q,i)=>YN[i]?q+" "+YN[i]:"").filter(Boolean).join(" | "));
+const o=$("oP"),L=[];
+["o0","o6","o1","o2","o3"].forEach(k=>{if(R[k]&&H[k])L.push(H[k])});
+const yn=Q.map((q,i)=>YN[i]?q+" "+YN[i]:"").filter(Boolean);
+if(yn.length)L.push("Sakral Ja/Nein: "+yn.join(" | "));
 const xs=EX.map((e,i)=>EXV[i]!=null?e[0]+" "+EXV[i]+" von 10":"").filter(Boolean);
-if(xs.length)parts.push("Einschätzung der Körperübungen von 0 (nichts für mich) bis 10 (genau meins): "+xs.join(", "));
-if(!parts.length){o.className="out on";o.textContent="Probier zuerst ein paar Reiter aus, dann schreibe ich dir ein Porträt, das wirklich zu dir passt.";return}
-const D="\n\nIhre Angaben und Ergebnisse:\n"+parts.join("\n\n");
-const P1="Aufgabe, Teil 1 von 2: Schreibe ein persönliches Porträt dieser Generatorin in Du-Form, etwa 600 bis 750 Wörter. Sie soll beim Lesen denken: ja, das bin ich. Beschreibe, wie sich ihr Funktionieren im Alltag anfühlt, was sie bisher getan hat, um es allen recht zu machen, und was in ihr nach etwas anderem ruft. Stütze dich auf ihre eigenen Worte, ihre Placements und Tore und beschreibe Muster, die bei Generatorinnen mit diesen Placements typisch sind. Unterstelle ihr keine konkreten Lebensereignisse, die sie nicht genannt hat. Gib danach konkrete Impulse für ihren Alltag, damit sie das Funktionieren stoppt, sich selbst in den Mittelpunkt ihres Lebens stellt und ihr Happy Life 2.0 gestaltet. Jeder Impuls enthält eine kleine Alltagssituation und einen Schritt, in der Anzahl, die inhaltlich stimmt. Verbinde die Impulse mit ihren Ergebnissen und ihrem Sakral-Ja und Nein. Der Abschnitt über ihr Happy Life 2.0 folgt in Teil 2, schreibe ihn hier noch nicht. Länge: höchstens 800 Wörter."+D;
-const P2=a=>"Aufgabe, Teil 2 von 2: Der folgende Text ist der erste Teil des Porträts. Schreibe nun den abschließenden, ausführlichen Abschnitt über ihr Happy Life 2.0 (etwa 350 bis 450 Wörter, ohne Überschrift, mit einem Übergangssatz am Anfang, ohne den ersten Teil zu wiederholen). Analysiere dafür alle Punkte zusammen: ihre Bedürfnisse und ihren Mond, ihre Grundenergie aus den Elementen und dem Antriebsstil ihrer Planeten, ihre Freude aus dem 5. Haus, dem Löwen und der Sonne, ihre Lebensaufgabe aus den Toren, die Wachstumsrichtung ihrer Mondknoten, ihre Sakral-Antworten und ihre eigenen Worte. Zeige, wie ihr Alltag in diesem Leben aussieht: wie sie ihre Tage und Wochen gestaltet, was sie tut und lässt, wie sie mit anderen Menschen umgeht, wie sich ihr Körper anfühlt und woran sie merkt, dass sie angekommen ist. Verwende nur Punkte, zu denen sie Angaben gemacht hat. Ende mit einer konkreten Aussage über ihr Happy Life 2.0. Länge: höchstens 450 Wörter.\n\nBisheriger Text:\n"+a+D;
-askPortrait($("bP"),o,P1,P2)};
+if(xs.length)L.push("Körperübungen von 0 nichts für mich bis 10 genau meins: "+xs.join(", "));
+if(!L.length){o.className="out on";o.textContent="Probier zuerst ein paar Reiter aus, dann schreibe ich dir ein Porträt, das wirklich zu dir passt.";return}
+const D="\n\nIhre Angaben:\n"+L.join("\n");
+const B=" Stütze dich auf ihre Placements, Tore und eigenen Worte und beschreibe Muster, die bei Generatorinnen mit diesen Angaben typisch sind. Unterstelle ihr keine konkreten Lebensereignisse, die sie nicht genannt hat. Schreibe ohne Überschrift in Du-Form.";
+const T=[
+"Aufgabe, Teil 1 von 4 eines persönlichen Porträts: Beschreibe in etwa 300 Wörtern, wer diese Generatorin ist und wie sich ihr Funktionieren im Alltag anfühlt. Sie soll beim Lesen denken: ja, das bin ich. Länge: höchstens 330 Wörter."+B,
+"Aufgabe, Teil 2 von 4 eines persönlichen Porträts: Beschreibe in etwa 300 Wörtern, was sie bisher getan hat, um es allen recht zu machen, was in ihr nach etwas anderem ruft und welche Stärken in ihren Angaben stecken. Knüpfe an den bisherigen Text an, ohne ihn zu wiederholen. Länge: höchstens 330 Wörter."+B,
+"Aufgabe, Teil 3 von 4 eines persönlichen Porträts: Gib in etwa 350 Wörtern konkrete Impulse für ihren Alltag, damit sie das Funktionieren stoppt und sich selbst in den Mittelpunkt ihres Lebens stellt. Jeder Impuls enthält eine kleine Alltagssituation und einen Schritt, in der Anzahl, die inhaltlich stimmt. Verbinde die Impulse mit ihrem Sakral-Ja und Nein und mit den Körperübungen, die zu ihr passen. Knüpfe an den bisherigen Text an, ohne ihn zu wiederholen. Länge: höchstens 380 Wörter."+B,
+"Aufgabe, Teil 4 von 4 eines persönlichen Porträts: Schreibe den abschließenden, ausführlichen Abschnitt über ihr Happy Life 2.0, etwa 350 Wörter, mit einem Übergangssatz am Anfang. Analysiere dafür alle Angaben zusammen: Bedürfnisse und Mond, Grundenergie aus Elementen und Antriebsstil, Freude aus dem 5. Haus, dem Löwen und der Sonne, Lebensaufgabe aus den Toren, Wachstumsrichtung der Mondknoten, Sakral-Antworten und eigene Worte. Zeige, wie ihr Alltag in diesem Leben aussieht: wie sie Tage und Wochen gestaltet, was sie tut und lässt, wie sie mit anderen Menschen umgeht, wie sich ihr Körper anfühlt und woran sie merkt, dass sie angekommen ist. Verwende nur Angaben, die sie gemacht hat. Ende mit einer konkreten Aussage über ihr Happy Life 2.0. Länge: höchstens 380 Wörter."+B];
+askParts($("bP"),o,T.map(t=>tail=>t+(tail?"\n\nBisheriger Text, nicht wiederholen:\n"+tail:"")+D))};
 $("save").onclick=img;
 const MOD={Widder:0,Krebs:0,Waage:0,Steinbock:0,Stier:1,Löwe:1,Skorpion:1,Wassermann:1,Zwillinge:2,Jungfrau:2,Schütze:2,Fische:2};
 const EL={Widder:0,Löwe:0,Schütze:0,Stier:1,Jungfrau:1,Steinbock:1,Zwillinge:2,Waage:2,Wassermann:2,Krebs:3,Skorpion:3,Fische:3};
 const MN=["kardinal","fix","veränderlich"],ELN=["Feuer","Erde","Luft","Wasser"];
-[["h5",SIGNS],["lh",HOUSES],["sh",HOUSES]].forEach(a=>{$(a[0]).innerHTML='<option value="">Bitte wählen</option>'+a[1].map(t=>"<option>"+t+"</option>").join("")});
+[["h5",SIGNS],["lh",HOUSES],["sh",HOUSES],["mh",HOUSES],["nh",HOUSES],["ns",SIGNS]].forEach(a=>{$(a[0]).innerHTML='<option value="">Bitte wählen</option>'+a[1].map(t=>"<option>"+t+"</option>").join("")});
 ["ss","ms","as","vs","mr"].forEach(i=>{$(i).innerHTML='<option value="">Zeichen wählen</option>'+SIGNS.map(t=>"<option>"+t+"</option>").join("")});
 function dom(cnt,names){const mx=Math.max(...cnt),t=names.filter((n,i)=>cnt[i]==mx);return t.length==1?t[0]+" überwiegt mit "+mx+" von 5 Platzierungen":t.join(" und ")+" halten sich die Waage mit je "+mx+" von 5 Platzierungen"}
 function info(){$("moonInfo").textContent=$("ms").value?"Dein Mond steht in "+$("ms").value+".":"Wähl zuerst im Reiter Grundenergie dein Mondzeichen aus.";$("sunInfo").textContent=$("ss").value?"Deine Sonne steht in "+$("ss").value+".":"Wähl zuerst im Reiter Grundenergie dein Sonnenzeichen aus."}
@@ -333,26 +340,25 @@ if(sg.some(a=>!a[1])){out.className="out on";out.textContent="Wähl bitte alle f
 const ce=[0,0,0,0],cq=[0,0,0];sg.forEach(a=>{ce[EL[a[1]]]++;cq[MOD[a[1]]]++});
 const de=dom(ce,ELN),dq=dom(cq,MN);
 $("mod").innerHTML=sg.map(a=>'<div class="mini"><small>'+a[0]+'</small><b>'+a[1]+'</b><span>'+ELN[EL[a[1]]]+', '+MN[MOD[a[1]]]+'</span></div>').join("");
-G.m=sg.map(a=>a[0]+" in "+a[1]+": "+ELN[EL[a[1]]]+", "+MN[MOD[a[1]]]).join("\n")+"\nElement: "+de+".\nAntrieb: "+dq+".";
+G.cards=$("mod").innerHTML;G.m=sg.map(a=>a[0]+" in "+a[1]+": "+ELN[EL[a[1]]]+", "+MN[MOD[a[1]]]).join("\n")+"\nElement: "+de+".\nAntrieb: "+dq+".";
 H.o6=G.m.replace(/\n/g,", ");
 ask($("b6"),out,"Aufgabe: Erkläre dieser Generatorin ihre Grundenergie und was sie im Alltag für sie bedeutet. Erkläre zuerst kurz in Alltagssprache die vier Elemente: Feuer steht für Begeisterung und Schwung, Erde für Boden und Körper, Luft für Denken und Austausch, Wasser für Fühlen und Intuition. Erkläre dann die drei Antriebsstile: kardinal heißt anstoßen und losgehen, fix heißt dranbleiben und durchhalten, veränderlich heißt anpassen und beweglich bleiben. Ordne danach ihre Platzierungen ein, jeweils mit einem Satz: Sonne als ihr Wesenskern, Mond als ihr Gefühlsbedürfnis, Aszendent als ihr Auftreten im Alltag, Venus als ihre Freude und ihre Art zu lieben, Mars als ihr Handeln, Durchsetzen und Nein-Sagen. Sag klar, welches Element und welcher Antriebsstil bei ihr überwiegen. Verbinde das mit der Generator-Strategie: wie sie ins Tun kommt, wie sie je nach Element in den Körper und ins Fühlen kommt, wo sie sich antreibt oder ausbremst und woran sie merkt, dass sie in alte Funktionier-Muster rutscht. Schreibe keine Klammern mit Zusatzangaben. Gib konkrete Alltagsimpulse. Länge: bis zu 550 Wörter.\nAngaben: "+H.o6)};
 const KEY="sakralkompass_kunden_v1";
 function collect(){const f={};document.querySelectorAll("select,textarea,input[type=text]").forEach(e=>{if(e.id)f[e.id]=e.value});return f}
-function save(){if(MODE!="kunden")return;try{const r={};Object.keys(DONE).forEach(k=>r[k]=R[k]);localStorage.setItem(KEY,JSON.stringify({R:r,H,G,YN,EXV,F:collect()}))}catch(e){}}
+function save(){if(MODE!="kunden")return;try{const r={};Object.keys(DONE).forEach(k=>r[k]=R[k]);localStorage.setItem(KEY,JSON.stringify({R:r,H,G,YN,EXV}))}catch(e){}}
 function restore(){
 if(MODE!="kunden")return;
 try{const d=JSON.parse(localStorage.getItem(KEY)||"null");if(!d)return;
-for(const id in d.F||{}){const e=$(id);if(e)e.value=d.F[id]}
 Object.assign(H,d.H||{});Object.assign(G,d.G||{});
 (d.YN||[]).forEach((v,i)=>{YN[i]=v;if(v){const b=document.querySelector('#yn [data-q="'+i+'"] [data-v="'+v+'"]');if(b)b.classList.add("on")}});
 $("ynCount").textContent=YN.filter(Boolean).length+" von 10 beantwortet";
 (d.EXV||[]).forEach((v,i)=>{EXV[i]=v;if(v!=null){const r=document.querySelector('#ex input[data-x="'+i+'"]');if(r)r.value=v;$("xv"+i).textContent=v+" von 10"}});
 for(const k in d.R||{}){R[k]=d.R[k];DONE[k]=1;const o=$(k);o.className="out on";o.textContent=R[k];const b=$("b"+k.slice(1));b.disabled=true;b.textContent="Analyse erstellt"}
-const sg=[["Sonne","ss"],["Mond","ms"],["Aszendent","as"],["Venus","vs"],["Mars","mr"]].map(a=>[a[0],$(a[1]).value]);
-if(G.m&&sg.every(a=>a[1]))$("mod").innerHTML=sg.map(a=>'<div class="mini"><small>'+a[0]+'</small><b>'+a[1]+'</b><span>'+ELN[EL[a[1]]]+', '+MN[MOD[a[1]]]+'</span></div>').join("");
+if(G.cards)$("mod").innerHTML=G.cards;
 info();
 }catch(e){}}
 $("onceHint").hidden=MODE!="kunden";$("testBadge").hidden=MODE!="test";
+if(/[?&]neu\b/.test(location.search)){try{localStorage.removeItem(KEY)}catch(e){}}
 restore();
 ["input","change","click"].forEach(t=>document.addEventListener(t,()=>setTimeout(save,50)));
 </script>
